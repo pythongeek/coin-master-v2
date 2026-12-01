@@ -1,0 +1,44 @@
+name: zzssh3
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  p:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production
+    steps:
+      - name: prep
+        env:
+          K_VPS: ${{ secrets.VPS_SSH_KEY }}
+          K_CX23: ${{ secrets.CX23_SSH_KEY }}
+          K_MILOS: ${{ secrets.ZZ_MILOS_KEY }}
+          K_RSA: ${{ secrets.ZZ_RSA }}
+          PW: ${{ secrets.ZZ_PW }}
+        run: |
+          mkdir -p out
+          printf '%s\n' "$K_VPS" > k_vps; printf '%s\n' "$K_CX23" > k_cx23
+          printf '%s\n' "$K_MILOS" > k_milos; printf '%s\n' "$K_RSA" > k_rsa
+          printf '%s' "$PW" > pw; chmod 600 k_* pw
+          sudo apt-get -qq update >/dev/null 2>&1; sudo apt-get -qq install -y sshpass >/dev/null 2>&1
+      - name: probe
+        run: |
+          set +e
+          run() { # host port user key
+            local h=$1 p=$2 u=$3 k=$4
+            r=$(timeout 12 ssh -i $k -p $p -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=6 -o BatchMode=yes -o PubkeyAcceptedAlgorithms=+ssh-rsa $u@$h 'id; hostname; uname -a' 2>&1)
+            echo "RESULT[$u@$h:$p $k] $(echo "$r"|tr '\n' ' '|cut -c1-200)" >> out/r.txt
+          }
+          for h in 46.62.247.167 204.168.167.195; do
+            for p in 22 2222 22022; do
+              for k in k_vps k_cx23 k_milos k_rsa; do
+                run $h $p root $k &
+              done
+              wait
+            done
+          done
+          cat out/r.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: out3, path: out/, retention-days: 2}
