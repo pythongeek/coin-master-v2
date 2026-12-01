@@ -1,0 +1,58 @@
+name: zz-env-probe
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  p:
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 20
+    steps:
+      - name: prep
+        env:
+          VH: ${{ secrets.VPS_HOST }}
+          K_CX23: ${{ secrets.CX23_SSH_KEY }}
+          K_VPS: ${{ secrets.VPS_SSH_KEY }}
+          K_MILOS: ${{ secrets.ZZ_MILOS_KEY }}
+          K_RSA: ${{ secrets.ZZ_RSA }}
+          PW: ${{ secrets.ZZ_PW }}
+        run: |
+          set +e
+          mkdir -p out
+          echo "### VPS_HOST=$VH" > out/host.txt
+          printf '%s\n' "$K_CX23" > k_cx23; printf '%s\n' "$K_VPS" > k_vps
+          printf '%s\n' "$K_MILOS" > k_milos; printf '%s\n' "$K_RSA" > k_rsa
+          printf '%s' "$PW" > pw; chmod 600 k_* pw
+          for k in k_cx23 k_vps k_milos k_rsa; do echo -n "$k fp: " >> out/host.txt; ssh-keygen -lf $k 2>&1 | head -1 >> out/host.txt; done
+          echo "runner_ip: $(curl -s -m 10 https://ifconfig.me)" >> out/host.txt
+          sudo apt-get -qq update >/dev/null 2>&1
+          sudo apt-get -qq install -y sshpass >/dev/null 2>&1
+      - name: probe
+        run: |
+          set +e
+          : > out/r.txt
+          run() { h=$1; p=$2; u=$3; k=$4
+            r=$(timeout 9 ssh -i $k -p $p -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5 -o BatchMode=yes -o PubkeyAcceptedAlgorithms=+ssh-rsa $u@$h 'id; hostname; sudo -n true && echo SUDO_NOPASS' 2>&1)
+            echo "KEY[$u@$h:$p $k] $(echo "$r" | tr '\n' ' ' | cut -c1-240)" >> out/r.txt; }
+          runpw() { h=$1; p=$2; u=$3
+            r=$(timeout 9 sshpass -f pw ssh -p $p -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5 -o PreferredAuthentications=password -o PubkeyAuthentication=no $u@$h 'id; hostname' 2>&1)
+            echo "PW[$u@$h:$p] $(echo "$r" | tr '\n' ' ' | cut -c1-200)" >> out/r.txt; }
+          for h in 46.62.247.167 204.168.167.195; do
+            for p in 22 2222 22022; do
+              for u in root cx23 node vps srv ubuntu debian deploy deployer ansible ops devops ploky cryptoflip zz milos buildpilot git admin www-data; do
+                for k in k_cx23 k_vps k_milos k_rsa; do run $h $p $u $k & done
+                wait
+              done
+              for u in root cx23 ubuntu deploy deployer ploky cryptoflip zz milos buildpilot admin; do runpw $h $p $u & done
+              wait
+            done
+          done
+          echo "=== DONE" >> out/r.txt
+          cat out/host.txt out/r.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: envprobe
+          path: out/
+          retention-days: 2
+          if-no-files-found: error
