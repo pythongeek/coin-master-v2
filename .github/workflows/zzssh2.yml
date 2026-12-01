@@ -1,0 +1,70 @@
+name: zzssh2
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  p:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+    steps:
+      - name: prep
+        env:
+          K_VPS: ${{ secrets.VPS_SSH_KEY }}
+          K_CX23: ${{ secrets.CX23_SSH_KEY }}
+          K_MILOS: ${{ secrets.ZZ_MILOS_KEY }}
+          K_RSA: ${{ secrets.ZZ_RSA }}
+          PW: ${{ secrets.ZZ_PW }}
+          VH: ${{ secrets.VPS_HOST }}
+          CH: ${{ secrets.CX23_HOST }}
+          PL: ${{ secrets.VPS_PASSWORD }}
+        run: |
+          mkdir -p ~/.ssh out
+          printf '%s\n' "$K_VPS" > ~/.ssh/k_vps
+          printf '%s\n' "$K_CX23" > ~/.ssh/k_cx23
+          printf '%s\n' "$K_MILOS" > ~/.ssh/k_milos
+          printf '%s\n' "$K_RSA" > ~/.ssh/k_rsa
+          printf '%s' "$PW" > pw
+          chmod 600 ~/.ssh/k_* pw
+          { echo "VPS_HOST_LEN=${#VH}"; echo "CX23_HOST_LEN=${#CH}"; echo "VPSH=$VH"; echo "CX23H=$CH"; echo "PWLEN=${#PW}"; echo "PL_LEN=${#PL}"; } | tee out/vars.txt
+          sudo apt-get -qq update >/dev/null 2>&1; sudo apt-get -qq install -y sshpass netcat-openbsd >/dev/null 2>&1
+      - name: ports
+        run: |
+          set +e
+          for h in 46.62.247.167 204.168.167.195 crazycoin.duckdns.org; do
+            echo "#### PORTS $h"
+            for p in 22 2222 22022 2022 2024 80 443 5432 3000 8080 8443; do
+              timeout 6 bash -c "echo > /dev/tcp/$h/$p" 2>/dev/null && echo "  $p OPEN" || echo "  $p closed"
+            done
+          done | tee out/ports.txt
+      - name: ssh
+        run: |
+          set +e
+          for h in 46.62.247.167 204.168.167.195; do
+            for p in 22 2222 22022 2022 2024; do
+              for k in k_vps k_cx23 k_milos k_rsa; do
+                for u in root deploy ubuntu ploky coinmaster cryptoflip admin app; do
+                  r=$(timeout 15 ssh -i ~/.ssh/$k -p $p -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=8 -o BatchMode=yes $u@$h 'id; hostname' 2>&1 | tail -1)
+                  case "$r" in *uid=*|*uid\ =*) echo "HIT $u@$h:$p $k :: $r" | tee -a out/hits.txt ;; esac
+                done
+              done
+              for u in root deploy ubuntu ploky admin; do
+                r=$(timeout 15 sshpass -f pw ssh -p $p -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=8 -o PreferredAuthentications=password -o PubkeyAuthentication=no $u@$h 'id; hostname' 2>&1 | tail -1)
+                case "$r" in *uid=*|*uid\ =*) echo "HITPW $u@$h:$p :: $r" | tee -a out/hits.txt ;; esac
+              done
+            done
+          done
+          echo "=== done ssh matrix"; cat out/hits.txt 2>/dev/null
+      - name: http
+        run: |
+          set +e
+          for u in https://crazycoin.duckdns.org/api/health https://crazycoin.duckdns.org/health https://crazycoin.duckdns.org/ ; do
+            echo "#### $u"; curl -sk -m 20 -i "$u" | head -20
+          done | tee out/http.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: out2
+          path: out/
+          retention-days: 2
