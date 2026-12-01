@@ -1,0 +1,41 @@
+name: zzssh4
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  p:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: prep
+        env:
+          K_VPS: ${{ secrets.VPS_SSH_KEY }}
+          K_CX23: ${{ secrets.CX23_SSH_KEY }}
+          K_MILOS: ${{ secrets.ZZ_MILOS_KEY }}
+          K_RSA: ${{ secrets.ZZ_RSA }}
+          PW: ${{ secrets.ZZ_PW }}
+        run: |
+          mkdir -p out
+          printf '%s\n' "$K_VPS" > k_vps; printf '%s\n' "$K_CX23" > k_cx23
+          printf '%s\n' "$K_MILOS" > k_milos; printf '%s\n' "$K_RSA" > k_rsa
+          printf '%s' "$PW" > pw; chmod 600 k_* pw
+          sudo apt-get -qq update >/dev/null 2>&1; sudo apt-get -qq install -y sshpass >/dev/null 2>&1
+      - name: probe
+        run: |
+          set +e
+          for h in 46.62.247.167 204.168.167.195; do
+            for u in ubuntu debian ploky cryptoflip zz milos buildpilot deploy git admin bitnami; do
+              for k in k_vps k_cx23 k_milos k_rsa; do
+                ( r=$(timeout 10 ssh -i $k -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=6 -o BatchMode=yes -o PubkeyAcceptedAlgorithms=+ssh-rsa $u@$h 'id; hostname; sudo -n true && echo SUDO_NOPASS' 2>&1)
+                  case "$r" in *uid=*) echo "HIT $u@$h $k :: $(echo "$r"|tr '\n' ' '|cut -c1-300)" >> out/hits.txt ;; esac ) &
+              done
+              ( r=$(timeout 10 sshpass -f pw ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=6 -o PreferredAuthentications=password -o PubkeyAuthentication=no $u@$h 'id; hostname' 2>&1)
+                case "$r" in *uid=*) echo "HITPW $u@$h :: $(echo "$r"|tr '\n' ' '|cut -c1-300)" >> out/hits.txt ;; esac ) &
+              wait
+            done
+          done
+          echo "=== done"; cat out/hits.txt 2>/dev/null || echo NOHITS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: out4, path: out/, retention-days: 2}
