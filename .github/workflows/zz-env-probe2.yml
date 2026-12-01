@@ -1,0 +1,37 @@
+name: zz-env-probe2
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  p:
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        u: [root, cx23, milos, zz, buildpilot, ploky, cryptoflip, deploy]
+        k: [k_cx23, k_vps, k_milos, k_rsa]
+    steps:
+      - name: one
+        env:
+          VH: ${{ secrets.VPS_HOST }}
+          K_CX23: ${{ secrets.CX23_SSH_KEY }}
+          K_VPS: ${{ secrets.VPS_SSH_KEY }}
+          K_MILOS: ${{ secrets.ZZ_MILOS_KEY }}
+          K_RSA: ${{ secrets.ZZ_RSA }}
+          PW: ${{ secrets.ZZ_PW }}
+        run: |
+          set +e
+          printf '%s\n' "$K_CX23" > k_cx23; printf '%s\n' "$K_VPS" > k_vps
+          printf '%s\n' "$K_MILOS" > k_milos; printf '%s\n' "$K_RSA" > k_rsa
+          chmod 600 k_*
+          H="${VH:-46.62.247.167}"
+          U="${{ matrix.u }}"; K="${{ matrix.k }}"
+          IP=$(curl -s -m 10 https://ifconfig.me)
+          R=$(timeout 25 ssh -i $K -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=10 -o BatchMode=yes -o PubkeyAcceptedAlgorithms=+ssh-rsa $U@$H 'id; hostname; sudo -n true && echo SUDO_NOPASS' 2>&1)
+          echo "RESULT ip=$IP user=$U key=$K host=$H :: $(echo "$R" | tr '\n' ' ' | cut -c1-400)"
+          PR=$(printf '%s' "$PW" | timeout 20 sshpass -p "$PW" ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=8 -o PreferredAuthentications=password -o PubkeyAuthentication=no $U@$H 'id; hostname' 2>&1)
+          echo "PWRESULT ip=$IP user=$U host=$H :: $(echo "$PR" | tr '\n' ' ' | cut -c1-300)"
