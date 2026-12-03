@@ -1,0 +1,30 @@
+name: ops3
+on:
+  workflow_dispatch:
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: probe3
+        run: |
+          set +e +o pipefail
+          sudo apt-get update -qq >/dev/null 2>&1
+          sudo apt-get install -y -qq sshpass >/dev/null 2>&1
+          PW='${{ secrets.ZZ_PW }}'
+          VH='${{ secrets.VPS_HOST }}'
+          try_pw() {
+            local lbl="$1" h="$2" p="$3" u="$4"
+            echo "##### $lbl ($u@$h:$p)"
+            timeout 50 sshpass -p "$PW" ssh -v -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
+              -o ConnectTimeout=20 -o PreferredAuthentications=password,keyboard-interactive -o PubkeyAuthentication=no \
+              -o NumberOfPasswordPrompts=1 -o KbdInteractiveDevices= -p "$p" "$u@$h" 'id; hostname; uname -a' 2>&1 \
+              | grep -E 'debug1: (Next auth|Authentications that can|Offering|Server accepts|Authentication succeeded)|Permission denied|uid=|hostname|timed out|refused|assword' | tail -14
+            echo "----"
+          }
+          try_pw zz46 "$VH" 22 zz
+          try_pw zz204 204.168.167.195 22 zz
+          try_pw bp204 204.168.167.195 22 buildpilot
