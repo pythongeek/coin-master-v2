@@ -1,0 +1,24 @@
+name: ops
+on:
+  workflow_dispatch:
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: probe
+        run: |
+          sudo apt-get update -qq >/dev/null 2>&1
+          sudo apt-get install -y -qq sshpass ssh-audit >/dev/null 2>&1 || true
+          mkdir -p out
+          PW='${{ secrets.ZZ_PW }}'
+          for h in "${{ secrets.VPS_HOST }}" 204.168.167.195; do
+            for p in 22 2222 22022 8022 2022; do
+              timeout 8 bash -c "echo > /dev/tcp/$h/$p" 2>/dev/null || continue
+              echo "== PORT OPEN $h:$p"
+              for u in root cx23 ubuntu deploy buildpilot milos zz admin; do
+                R=$(timeout 15 sshpass -p "$PW" ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=8 -o PreferredAuthentications=password -o PubkeyAuthentication=no -o NumberOfPasswordPrompts=1 $u@$h -p $p 'id;hostname' 2>&1 | tail -2)
+                case "$R" in *uid=*) echo "HITPW $u@$h:$p :: $R";; *"Permission denied"*) echo "no $u@$h:$p";; *) echo "x $u@$h:$p :: $(echo $R|head -c 100)";; esac
+              done
+            done
+          done
