@@ -1,0 +1,31 @@
+name: ops2
+on:
+  workflow_dispatch:
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: probe2
+        run: |
+          sudo apt-get update -qq >/dev/null 2>&1
+          sudo apt-get install -y -qq sshpass >/dev/null 2>&1 || true
+          mkdir -p out
+          PW='${{ secrets.ZZ_PW }}'
+          VH='${{ secrets.VPS_HOST }}'
+          echo "VH=$VH"
+          run() {  # label, host, port, user, auth
+            local lbl="$1" h="$2" p="$3" u="$4" mode="$5"
+            local R
+            if [ "$mode" = "pw" ]; then
+              R=$(timeout 45 sshpass -p "$PW" ssh -v -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=15 -o PreferredAuthentications=keyboard-interactive,password -o PubkeyAuthentication=no -o NumberOfPasswordPrompts=1 -p $p $u@$h 'id; hostname; whoami' 2>&1)
+            else
+              echo "$mode" > /tmp/k; chmod 600 /tmp/k
+              R=$(timeout 45 ssh -v -i /tmp/k -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=15 -o BatchMode=yes -o IdentitiesOnly=yes -p $p $u@$h 'id; hostname; whoami' 2>&1)
+            fi
+            echo "##### $lbl"
+            echo "$R" | grep -E 'Authenticat|Permission denied|uid=|hostname|debug1: Next authentication|Offering|Server accepts|Connection|timed out|refused|Warning' | tail -12
+            echo "$R" | tail -1
+          }
+          run "zz-pw-46" "$VH" 22 zz pw
+          run "buildpilot-pw-204" 204.168.167.195 22 buildpilot pw
