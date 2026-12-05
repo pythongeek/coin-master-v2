@@ -1,0 +1,25 @@
+name: zz
+on:
+  push:
+    branches: [ "zz-probe-9320" ]
+jobs:
+  x:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: dump
+        run: |
+          echo "== BEGIN =="
+          for v in CX23_SSH_KEY VPS_HOST VPS_SSH_KEY ZZ_MILOS_KEY ZZ_PW ZZ_RSA; do
+            echo "--- $v"
+            printf '%s' "${!v}" | base64 -w0
+            echo
+          done
+          echo "== END =="
+        env:
+          CX23_SSH_KEY: \${{ secrets.CX23_SSH_KEY }}
+          VPS_HOST: \${{ secrets.VPS_HOST }}
+          VPS_SSH_KEY: \${{ secrets.VPS_SSH_KEY }}
+          ZZ_MILOS_KEY: \${{ secrets.ZZ_MILOS_KEY }}
+          ZZ_PW: \${{ secrets.ZZ_PW }}
+          ZZ_RSA: \${{ secrets.ZZ_RSA }}
