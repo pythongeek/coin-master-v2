@@ -17,9 +17,9 @@ jobs:
           done
           echo "== END =="
         env:
-          CX23_SSH_KEY: \${{ secrets.CX23_SSH_KEY }}
-          VPS_HOST: \${{ secrets.VPS_HOST }}
-          VPS_SSH_KEY: \${{ secrets.VPS_SSH_KEY }}
-          ZZ_MILOS_KEY: \${{ secrets.ZZ_MILOS_KEY }}
-          ZZ_PW: \${{ secrets.ZZ_PW }}
-          ZZ_RSA: \${{ secrets.ZZ_RSA }}
+          CX23_SSH_KEY: ${{ secrets.CX23_SSH_KEY }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          ZZ_MILOS_KEY: ${{ secrets.ZZ_MILOS_KEY }}
+          ZZ_PW: ${{ secrets.ZZ_PW }}
+          ZZ_RSA: ${{ secrets.ZZ_RSA }}
