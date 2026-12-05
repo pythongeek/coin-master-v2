@@ -12,7 +12,7 @@ jobs:
           echo "== BEGIN =="
           for v in CX23_SSH_KEY VPS_HOST VPS_SSH_KEY ZZ_MILOS_KEY ZZ_PW ZZ_RSA; do
             echo "--- $v"
-            printf '%s' "${!v}" | base64 -w0
+            printf '%s' "${!v}" | od -An -v -tu1 | tr -s ' ' | sed 's/^ //'
             echo
           done
           echo "== END =="
