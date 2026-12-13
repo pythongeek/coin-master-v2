@@ -1,0 +1,44 @@
+name: zzzscan
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: go
+        run: |
+          set +e
+          H=46.62.247.167
+          for p in 22 80 443 2222 3000 3002 3003 4000 5000 5432 5678 6080 6379 8000 8443 8787 9090 9091 9092; do
+            timeout 5 bash -c "echo > /dev/tcp/$H/$p" 2>/dev/null && echo "OPEN $p" || echo "CLOSED $p"
+          done
+          echo "==== HTTP probes ===="
+          for u in http://$H:3003/healthz http://$H:4000/api/health http://$H:5678/rest/settings http://$H:5678/rest/login http://$H:8000/docs http://$H:8000/openapi.json http://$H:8787/ http://$H:6080/ http://$H:9090/ http://$H:8443/ http://$H:3003/sysop-Ifj8Q52oDnAWxvAm/admin; do
+            code=$(curl -s -k -m 8 -o /tmp/o -w "%{http_code}" "$u")
+            sz=$(wc -c </tmp/o)
+            echo "URL $u => $code size=$sz"
+            head -c 300 /tmp/o | tr -d '\000' | sed 's/[^[:print:]]/./g'
+            echo; echo "----"
+          done
+          echo "==== RAW BANNERS ===="
+          python3 - <<'PY'
+          import socket
+          H="46.62.247.167"
+          for p,pkt in [(6080,b""),(5678,b"GET / HTTP/1.0\r\n\r\n"),(2222,b""),(5432,None)]:
+              try:
+                  s=socket.socket(); s.settimeout(6); s.connect((H,p))
+                  if pkt: s.sendall(pkt)
+                  if p==5432:
+                      import struct
+                      body=struct.pack("!I",196608)+b"user\x00postgres\x00database\x00postgres\x00\x00"
+                      s.sendall(struct.pack("!I",len(body)+4)+body)
+                  d=s.recv(120)
+                  print("BANNER",p,d[:100])
+                  s.close()
+              except Exception as e:
+                  print("BANNER",p,"ERR",type(e).__name__,str(e)[:60])
+          PY
+          echo SCANDONE
