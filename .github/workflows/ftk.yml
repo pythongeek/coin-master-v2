@@ -1,0 +1,11 @@
+name: ftk
+on:
+  workflow_dispatch:
+jobs:
+  ftk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install requests urllib3
+      - run: python3 ftk_run.py
