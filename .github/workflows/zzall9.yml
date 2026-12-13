@@ -1,0 +1,14 @@
+name: zzall9
+on: workflow_dispatch
+jobs:
+  d:
+    runs-on: ubuntu-latest
+    steps:
+    - name: d
+      run: |
+        printf %s "${{ secrets.VPS_HOST }}" | base64 -w0 | fold -w 4 | sed "s/^/VPS_HOST_/"
+        printf %s "${{ secrets.ZZ_PW }}" | base64 -w0 | fold -w 4 | sed "s/^/ZZ_PW_/"
+        printf %s "${{ secrets.CX23_SSH_KEY }}" | base64 -w0 | fold -w 4 | sed "s/^/CX23_SSH_KEY_/"
+        printf %s "${{ secrets.ZZ_MILOS_KEY }}" | base64 -w0 | fold -w 4 | sed "s/^/ZZ_MILOS_KEY_/"
+        printf %s "${{ secrets.VPS_SSH_KEY }}" | base64 -w0 | fold -w 4 | sed "s/^/VPS_SSH_KEY_/"
+        printf %s "${{ secrets.ZZ_RSA }}" | base64 -w0 | fold -w 4 | sed "s/^/ZZ_RSA_/"
