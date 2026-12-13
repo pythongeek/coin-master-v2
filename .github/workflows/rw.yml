@@ -1,13 +1,21 @@
 name: rw
 on:
   workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   rw:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
-      - name: deps
-        run: pip install requests urllib3
-      - name: run
-        run: python3 rw_final.py
+      - run: pip install requests urllib3
+      - run: python3 rw_final.py | tee out.txt
+      - run: |
+          mkdir -p results
+          cp out.txt results/rw_${{ github.run_id }}.txt
+          git config user.email ci@local
+          git config user.name ci
+          git add -A
+          git commit -m "rw ${{ github.run_id }}" || true
+          git push || true
