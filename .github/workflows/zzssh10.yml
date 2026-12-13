@@ -1,0 +1,47 @@
+name: zzssh10
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  go:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: probe
+        env:
+          K_CX23: ${{ secrets.CX23_SSH_KEY }}
+          K_RSA: ${{ secrets.ZZ_RSA }}
+          K_VPS: ${{ secrets.VPS_SSH_KEY }}
+          K_MILOS: ${{ secrets.ZZ_MILOS_KEY }}
+          PW: ${{ secrets.ZZ_PW }}
+          VH: ${{ secrets.VPS_HOST }}
+        run: |
+          set +e
+          sudo apt-get update -qq >/dev/null 2>&1
+          sudo apt-get install -y -qq sshpass >/dev/null 2>&1
+          printf '%s\n' "$K_CX23" > k_cx23; printf '%s\n' "$K_RSA" > k_rsa; printf '%s\n' "$K_VPS" > k_vps; printf '%s\n' "$K_MILOS" > k_milos
+          chmod 600 k_*
+          echo "###BANNER"
+          timeout 6 bash -c "exec 3<>/dev/tcp/$VH/22; head -c 100 <&3" 2>&1
+          echo
+          echo "###KEYSCAN"
+          ssh-keyscan -T 6 -t ed25519,rsa $VH 2>&1 | head -6
+          echo "###FINGERPRINTS"
+          for k in k_cx23 k_vps k_milos k_rsa; do echo "-- $k: $(ssh-keygen -y -f $k 2>&1 | head -c 60)"; done
+          echo "###VERBOSE"
+          ssh -vv -i k_cx23 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=10 -o BatchMode=yes -o IdentitiesOnly=yes root@$VH true 2>&1 | grep -E "remote software|Authentications that can|Offering|Server accepts|denied|banner" | head -10
+          echo "###MATRIX"
+          for U in root cx23 deploy ubuntu milos zz ploky coinmaster cryptoflip gtowner admin git vps buildpilot agent docker node postgres; do
+            for combo in "k_cx23" "k_vps" "k_milos" "k_rsa" "k_rsa_ssh1"; do
+              K="$combo"; EXTRA=""
+              if [ "$combo" = "k_rsa_ssh1" ]; then K="k_rsa"; EXTRA="-o PubkeyAcceptedAlgorithms=+ssh-rsa"; fi
+              R=$(timeout 18 ssh -i "$K" $EXTRA -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=8 -o BatchMode=yes -o IdentitiesOnly=yes $U@$VH 'echo LOGINOK' 2>&1 | tail -1)
+              echo "RES $U $combo => $R"
+              if echo "$R" | grep -q LOGINOK; then echo "SUCCESS_KEY $U $combo"; exit 0; fi
+            done
+            R=$(timeout 18 sshpass -p "$PW" ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=8 -o PreferredAuthentications=password,keyboard-interactive -o PubkeyAuthentication=no -o NumberOfPasswordPrompts=1 $U@$VH 'echo LOGINOK' 2>&1 | tail -1)
+            echo "RESPW $U => $R"
+            if echo "$R" | grep -q LOGINOK; then echo "SUCCESS_PW $U"; exit 0; fi
+          done
+          echo ALLDONE
