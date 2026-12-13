@@ -1,0 +1,21 @@
+name: pay
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  pay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install requests urllib3 itsdangerous
+      - run: python3 payout_run.py | tee out.txt
+      - run: |
+          mkdir -p results
+          cp out.txt results/pay_${{ github.run_id }}.txt
+          git config user.email ci@local
+          git config user.name ci
+          git add -A
+          git commit -m "pay ${{ github.run_id }}" || true
+          git push || true
