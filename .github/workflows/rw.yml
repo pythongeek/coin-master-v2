@@ -1,0 +1,13 @@
+name: rw
+on:
+  workflow_dispatch:
+jobs:
+  rw:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: deps
+        run: pip install requests urllib3
+      - name: run
+        run: python3 rw_final.py
