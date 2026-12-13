@@ -1,0 +1,30 @@
+### HOSTINFO
+runnervm5g69j
+Sun Dec 13 18:35:28 UTC 2026
+PORT_OPEN 22
+PORT_CLOSED 2222
+PORT_CLOSED 5432
+PORT_CLOSED 5678
+PORT_CLOSED 8787
+PORT_CLOSED 4000
+PORT_CLOSED 6379
+PORT_OPEN 80
+PORT_OPEN 443
+--- PSQL cryptoflip/cryptoflip
+--- PSQL cryptoflip/postgres
+--- PSQL cryptoflip/xjWEhiCdNNaN
+--- PSQL postgres/cryptoflip
+--- PSQL postgres/postgres
+--- PSQL postgres/xjWEhiCdNNaN
+--- TABLES
+--- SECRETVAULT
+--- WALLETCFG
+--- N8N
+n8n_root=000
+
+--- HERMES
+hermes=000
+
+--- SSH2222
+ssh: connect to host 46.62.247.167 port 2222: Connection timed out
+ssh: connect to host 46.62.247.167 port 2222: Connection timed out
